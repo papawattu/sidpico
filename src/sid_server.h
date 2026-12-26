@@ -6,15 +6,7 @@
 #include <stdint.h>
 #include "sid.h"
 
-#define PORT "6581"  // the port users will be connecting to
-#define BACKLOG 10     // how many pending connections queue will hold
-#define DATA_READ_SIZE (65536 * 4 + 16384)
-#define DATA_WRITE_SIZE 260
-
 #define SID_PI				"SidPi"
-#define DEFAULT_LATENCY		500000
-#define DEFAULT_DELAY_MULTI	200
-#define DEFAULT_THRESHOLD	1
 
 #define	FLUSH				0
 #define	TRY_SET_SID_COUNT	1
@@ -87,12 +79,5 @@ size_t sid_queue_free(void);
 void sid_queue_push(uint32_t command);
 void sid_queue_flush(void);
 void sid_set_clock(bool ntsc);
-
-void handleWritePacket(int dataLength);
-void handleDelayPacket(int sidNumber, int cycles);
-void invalidCommandException(void *errMsg);
-void *sid_thread(void *ptr);
-void signal_callback_handler(int signum);
-void sigchld_handler(int s);
 
 #endif

@@ -45,6 +45,24 @@ static uint8_t queue_delay(const uint8_t *payload, size_t length) {
 	return OK;
 }
 
+// Writes, then a 16 bit delay and the register to read. The board can't read from the
+// SID so the value is always 0, but the writes and delay still have to be played.
+static uint8_t queue_read(const uint8_t *payload, size_t length) {
+	if (length % SID_WRITE_SIZE != 3) {
+		return ERR;
+	}
+	size_t writes = length - 3;
+	uint16_t delay = read_be16(payload + writes);
+	if (writes / SID_WRITE_SIZE + (delay > 0) > sid_queue_free()) {
+		return BUSY;
+	}
+	queue_writes(payload, writes);
+	if (delay > 0) {
+		queue_delay(payload + writes, 2);
+	}
+	return READ;
+}
+
 static bool queue_idle(void) {
 	return sid_queue_free() == QUEUE_SIZE;
 }
@@ -96,6 +114,12 @@ static bool process_command(sid_client_t *client, uint8_t command, const uint8_t
 	case TRY_WRITE:
 		reply[reply_len++] = queue_writes(payload, length);
 		break;
+	case TRY_READ:
+		reply[reply_len++] = queue_read(payload, length);
+		if (reply[0] == READ) {
+			reply[reply_len++] = 0;
+		}
+		break;
 	case GET_VERSION:
 		reply[reply_len++] = VERSION;
 		reply[reply_len++] = SID_NETWORK_PROTOCOL_VERSION;
@@ -140,7 +164,6 @@ static bool process_command(sid_client_t *client, uint8_t command, const uint8_t
 	// Accepted but not implemented
 	case TRY_SET_SID_COUNT:
 	case MUTE:
-	case TRY_READ:
 	case TRY_SET_SAMPLING:
 	case SET_SID_POSITION:
 	case SET_SID_LEVEL:

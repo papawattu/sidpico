@@ -1,6 +1,5 @@
 #include "pico/stdlib.h"
 #include <stdio.h>
-#include "hardware/pwm.h"
 #include "hardware/gpio.h"
 #include "hardware/uart.h"
 #include "pico/multicore.h"
@@ -8,7 +7,6 @@
 #include "pico/critical_section.h"
 #include "sid.h"
 #include <time.h>
-#include "sid_pico.h"
 #include "sid_server.h"
 #include <string.h>
 #include <stdlib.h>
@@ -26,8 +24,6 @@
 
 #define TCP_PORT 6581
 #define DEBUG_printf printf
-//#define BUF_SIZE 16384
-#define TEST_ITERATIONS 10
 // Drop clients that vanish without closing the connection
 #define KEEPALIVE_IDLE_MS 10000
 #define KEEPALIVE_INTERVAL_MS 5000
@@ -35,10 +31,6 @@
 
 #define PAL_CLOCK_HZ 985248
 #define NTSC_CLOCK_HZ 1022727
-
-#define CS_DELAY 1
-//#define ORIG
-#define NET_ENABLED
 
 PIO pio;
 uint sm; 
@@ -49,82 +41,19 @@ static queue_t command_queue;
 static critical_section_t pio_lock;
 static int client_count = 0;
 
-void (*write_sid)(uint8_t,uint8_t,uint16_t);
-
-void write_sid_pio(uint8_t addr,uint8_t data, uint16_t delay) {
+static void write_sid(uint8_t addr,uint8_t data, uint16_t delay) {
     static uint32_t behind = 0;
     uint32_t command = ((uint32_t)delay << 16) | (addr << 8) | data;
     pio_sm_put_blocking(pio, sm, sid_pio_word(command, &behind));
 
 }
 
-void write_sid_orig(uint8_t addr,uint8_t data, uint16_t delay) {
-
-	data &= 0xff;
-	addr &= 0x1f;
-	
-    for(int i  = 0;i < 5; i++) {
-		gpio_put(ADDR_OFFSET - i, (addr >> (5 - i)) & 1);
-	}
-    for(int i = 0;i < 8; i++) {     
-        gpio_put(DATA_OFFSET - i, (data >> (8 - i)) & 1);
-	}
-    gpio_put(CS,0);
-    sleep_us(CS_DELAY);	
-    gpio_put(CS,1);
-    sleep_us(delay);	
-	
-}
-
-void init_pins() {
-
-
-
+static void init_pins(void) {
     gpio_init(RES);
     gpio_set_dir(RES, GPIO_OUT);
     gpio_put(RES,0);
-
-#ifdef ORIG
-    gpio_init(CS);
-    gpio_set_dir(CS, GPIO_OUT);
-    gpio_init(A0);
-    gpio_set_dir(A0, GPIO_OUT);
-    gpio_init(A1);
-    gpio_set_dir(A1, GPIO_OUT);
-    gpio_init(A2);
-    gpio_set_dir(A2, GPIO_OUT);
-    gpio_init(A3);
-    gpio_set_dir(A3, GPIO_OUT);
-    gpio_init(A4);
-    gpio_set_dir(A4, GPIO_OUT);
-    gpio_init(D0);
-    gpio_set_dir(D0, GPIO_OUT);
-    gpio_init(D1);
-    gpio_set_dir(D1, GPIO_OUT);
-    gpio_init(D2);
-    gpio_set_dir(D2, GPIO_OUT);
-    gpio_init(D3);
-    gpio_set_dir(D3, GPIO_OUT);
-    gpio_init(D4);
-    gpio_set_dir(D4, GPIO_OUT);
-    gpio_init(D5);
-    gpio_set_dir(D5, GPIO_OUT);
-    gpio_init(D6);
-    gpio_set_dir(D6, GPIO_OUT);
-    gpio_init(D7);
-    gpio_set_dir(D7, GPIO_OUT);
-#endif
-
-    
 }
-void clock_count(int count) {
 
-    for(int i = 0; i < count; i++) {
-        while(gpio_get(CLK) > 0);
-        while(gpio_get(CLK) == 0);
-    }
-
-}
 void sid_reset() {
     gpio_put(RES,0);
     sleep_ms(20);
@@ -135,52 +64,26 @@ void sid_reset() {
 
 
 }
-void sid_start_clock() {
-    
-    gpio_set_function(18, GPIO_FUNC_PWM);
-    
-    uint slice_num = pwm_gpio_to_slice_num(18);
-
-    pwm_set_clkdiv(slice_num, 64); // pwm clock should now be running at 1MHz
-    pwm_set_wrap(slice_num, 1);
-    pwm_set_chan_level(slice_num, PWM_CHAN_A, 1);
-    pwm_set_enabled(slice_num, true);
-
-}
-
-void test_beep() {
-
-#ifdef ORIG
-    printf("Test Beep\n");
-#else 
-    printf("Test Beep PIO\n");
-#endif
-    write_sid(24,15,20);
-  
+#ifdef SID_TEST_TONE
+// Beep for ever, for trying out a board without Wi-Fi or a player
+static void test_tone(void) {
+    printf("Test tone, no network\n");
+    write_sid(0x18, 0x0f, 0);           // full volume, no filter
+    write_sid(0x05, 0x09, 0);           // voice 1 attack and decay
+    write_sid(0x06, 0xf0, 0);           // full sustain
+    write_sid(0x00, 0x45, 0);           // 440Hz with the PAL clock
+    write_sid(0x01, 0x1d, 0);
     while(true) {
-
         printf("Beep\n");
-        write_sid(24,21,20);
-        write_sid(5,9,20);
-        write_sid(6,0,20);
-        write_sid(1,48,20);
-        write_sid(4,32,20);
-        write_sid(4,33,20);
-        sleep_ms(2000); 
+        write_sid(0x04, 0x21, 0);       // sawtooth, gate on
+        sleep_ms(500);
+        write_sid(0x04, 0x20, 0);       // gate off
+        sleep_ms(500);
     }
 }
-void sid_command() {
+#endif
 
-#ifdef ORIG
-    while(true) {
-        uint32_t command = multicore_fifo_pop_blocking();
-        uint8_t delayHigh = command >> 24;
-        uint8_t delayLow = command >> 16;
-        uint8_t reg = command >> 8;
-        uint8_t value = command & 0xff;
-        write_sid(reg,value, (delayHigh << 8) | delayLow);
-    }
-#else 
+static void sid_command(void) {
     uint32_t behind = 0;
     while(true) {
         uint32_t command;
@@ -196,7 +99,6 @@ void sid_command() {
         }
         critical_section_exit(&pio_lock);
     }
-#endif
 }
 
 size_t sid_queue_free(void) {
@@ -365,23 +267,7 @@ void run_sid_server_test(void) {
     }
 }
 
-void test_addr() {
-    
-     printf("Test\n");
-    while(true) {
-
-        for(int i=0;i<8;i++) {
-            printf("Addr %02x Data %02x\n",i % 5,i);
-            write_sid(1 << i,1 << i,0xffff);
-            sleep_ms(500);        
-        }
-    }
-}
-
 int main() {
-
-    static const float pio_freq = 125;
-    
     pio = pio0;
 
     offset = pio_add_program(pio, &sidpio_program);
@@ -390,7 +276,7 @@ int main() {
     
     stdio_init_all();
 
-#ifdef NET_ENABLED
+#ifndef SID_TEST_TONE
     printf("Connecting to network\n");
     if (cyw43_arch_init()) {
             printf("failed to initialise\n");
@@ -421,23 +307,13 @@ int main() {
 
     init_pins();
 
-    //sid_start_clock();
-
-#ifndef ORIG
     sidpio_program_init(pio, sm, offset, BASE_PIN, CS, CLK, sid_clkdiv(PAL_CLOCK_HZ));
-    write_sid = &write_sid_pio;
-#else 
-    write_sid = &write_sid_orig;
-#endif
     printf("Resetting SID\n");
-
-    
-    
     sid_reset();
 
-    //test_beep();
-
-    //test_addr();
+#ifdef SID_TEST_TONE
+    test_tone();
+#endif
 
     while(1) {
         run_sid_server_test();

@@ -123,6 +123,34 @@ int main(void) {
     assert(sid_server_receive(&client, msg, n));
     EXPECT(ERR);
 
+    // Reads play the writes and delay they carry, and always return 0
+    reset();
+    n = build(msg, TRY_READ, 7);
+    n += build(msg + n, TRY_READ, 3);
+    msg[n - 3] = msg[n - 2] = 0; // no delay
+    n += build(msg + n, GET_VERSION, 0);
+    assert(sid_server_receive(&client, msg, n));
+    EXPECT(READ, 0, READ, 0, VERSION, SID_NETWORK_PROTOCOL_VERSION);
+    assert(queue_len == 2 && queue[0] == 0x01020304 && queue[1] == 0x05061e00);
+
+    // Reads of the wrong length are rejected
+    for (size_t len = 0; len < 7; len++) {
+        if (len == 3) continue;
+        reset();
+        n = build(msg, TRY_READ, len);
+        assert(sid_server_receive(&client, msg, n));
+        EXPECT(ERR);
+        assert(queue_len == 0);
+    }
+
+    // A read that doesn't fit queues nothing, so the client can send it again
+    reset();
+    n = build(msg, TRY_WRITE, SID_MAX_PAYLOAD - 4);
+    n += build(msg + n, TRY_READ, 7);
+    assert(sid_server_receive(&client, msg, n));
+    EXPECT(OK, BUSY);
+    assert(queue_len == QUEUE_SIZE - 1);
+
     // Clock changes and resets wait for the queue to empty
     reset();
     ntsc_clock = -1;
