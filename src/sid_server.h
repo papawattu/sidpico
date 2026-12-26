@@ -52,6 +52,14 @@
 #define SID_MAX_PAYLOAD (QUEUE_SIZE * SID_WRITE_SIZE)
 #define SID_MAX_REPLY 16
 
+#define SID_REGISTERS 25        // writable registers, 0x00 to 0x18
+#define SID_VOLUME_REG 0x18
+#define SID_DUMMY_REG 0x1e      // writing here does nothing, used for plain delays
+#define SID_ADDRESS_RANGE 0x20  // higher addresses are for extra SIDs, which we don't have
+
+// SID clocks the PIO program needs per write on top of its delay count
+#define SID_PIO_OVERHEAD 4
+
 struct tcp_pcb;
 
 // One per connection, TCP can split or merge commands so partial ones are kept here
@@ -66,11 +74,19 @@ typedef struct sid_client_ {
 // Returns false if a reply could not be sent and the connection should be dropped.
 bool sid_server_receive(sid_client_t *client, const uint8_t *data, size_t len);
 
+// Stop playback and reset the SID
+void sid_server_stop(void);
+
+// Convert a queued command (delay << 16 | reg << 8 | data) to the PIO word format.
+// Delays shorter than the PIO can manage are carried in behind and made up later.
+uint32_t sid_pio_word(uint32_t command, uint32_t *behind);
+
 // Provided by the platform code
 bool sid_server_reply(sid_client_t *client, const uint8_t *data, size_t len);
 size_t sid_queue_free(void);
 void sid_queue_push(uint32_t command);
 void sid_queue_flush(void);
+void sid_set_clock(bool ntsc);
 
 void handleWritePacket(int dataLength);
 void handleDelayPacket(int sidNumber, int cycles);

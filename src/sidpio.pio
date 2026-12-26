@@ -1,33 +1,33 @@
 .program sidpio
 
-; Repeatedly get one word of data from the TX FIFO, stalling when the FIFO is
-; empty. Write the least significant bit to the OUT pin group.
-
+; Generates the SID clock on the side set pin, two instructions per SID clock, and
+; writes queued commands to the SID. Each 32 bit word from the TX FIFO is, LSB first:
+;   16 bits  delay before the write, see SID_PIO_OVERHEAD
+;   13 bits  data (8) and address (5) pins
+;    3 bits  unused
+;
+; The clock must never stop, so every path alternates side 0 and side 1.
+; CS is low for one whole clock and the SID latches the data as the clock falls.
+; Back to back writes are delay + 4 clocks apart.
 
 .side_set 1
 
-
-    set pins, 1   side 1
-.wrap_target
-main:
+write:
+    out y, 16         side 0
+    out pins, 13      side 1    ; CS is high so the SID ignores this until later
+loop:
     nop               side 0
+    jmp y-- loop      side 1
+    set pins, 0       side 0
+    out null, 3       side 1    ; word used up, autopull fetches the next one
+.wrap_target
+public main:
+    set pins, 1       side 0
     jmp !OSRE, write  side 1
 .wrap
-write:
-    out pins, 13  side 0
-    out null, 3   side 1
-    set pins, 0   side 0
-    nop           side 1
-    set pins, 1   side 0
-    out y, 16     side 1
-loop:
-    nop           side 0
-    jmp y-- loop  side 1
-    nop           side 0
-    jmp main      side 1
 
 % c-sdk {
-static inline void sidpio_program_init(PIO pio, uint sm, uint offset, uint pin, uint cs, uint clk) {
+static inline void sidpio_program_init(PIO pio, uint sm, uint offset, uint pin, uint cs, uint clk, float clkdiv) {
     pio_sm_config c = sidpio_program_get_default_config(offset);
     for(int i=pin;i<pin + 13;i++) {
         pio_gpio_init(pio, i);
@@ -40,7 +40,7 @@ static inline void sidpio_program_init(PIO pio, uint sm, uint offset, uint pin, 
     sm_config_set_set_pins(&c, cs, 1);
     sm_config_set_sideset_pins(&c, clk);
 
-    sm_config_set_clkdiv(&c,62.5f);
+    sm_config_set_clkdiv(&c, clkdiv);
 
     sm_config_set_out_shift(&c, true, true, 32);
 
@@ -51,7 +51,7 @@ static inline void sidpio_program_init(PIO pio, uint sm, uint offset, uint pin, 
     pio_sm_set_consecutive_pindirs(pio, sm, cs, 1, true);
     pio_sm_set_consecutive_pindirs(pio, sm, clk, 1, true);
 
-    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_init(pio, sm, offset + sidpio_offset_main, &c);
     pio_sm_set_enabled(pio, sm, true);
 }
 %}

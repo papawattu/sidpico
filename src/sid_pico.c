@@ -5,6 +5,7 @@
 #include "hardware/uart.h"
 #include "pico/multicore.h"
 #include "pico/util/queue.h"
+#include "pico/critical_section.h"
 #include "sid.h"
 #include <time.h>
 #include "sid_pico.h"
@@ -32,6 +33,9 @@
 #define KEEPALIVE_INTERVAL_MS 5000
 #define KEEPALIVE_COUNT 3
 
+#define PAL_CLOCK_HZ 985248
+#define NTSC_CLOCK_HZ 1022727
+
 #define CS_DELAY 1
 //#define ORIG
 #define NET_ENABLED
@@ -41,12 +45,16 @@ uint sm;
 uint offset;
 
 static queue_t command_queue;
+// Held while a command moves from the queue to the PIO, so a flush can't miss one
+static critical_section_t pio_lock;
+static int client_count = 0;
 
 void (*write_sid)(uint8_t,uint8_t,uint16_t);
 
 void write_sid_pio(uint8_t addr,uint8_t data, uint16_t delay) {
-    uint command = delay << 16 | ((addr << 8) | data);
-    pio_sm_put_blocking(pio, sm, command);
+    static uint32_t behind = 0;
+    uint32_t command = ((uint32_t)delay << 16) | (addr << 8) | data;
+    pio_sm_put_blocking(pio, sm, sid_pio_word(command, &behind));
 
 }
 
@@ -173,11 +181,20 @@ void sid_command() {
         write_sid(reg,value, (delayHigh << 8) | delayLow);
     }
 #else 
+    uint32_t behind = 0;
     while(true) {
         uint32_t command;
         // sleeps until core 0 queues something
-        queue_remove_blocking(&command_queue,&command); 
-        pio_sm_put_blocking(pio, sm, command);
+        queue_peek_blocking(&command_queue, &command);
+        while(pio_sm_is_tx_fifo_full(pio, sm)) {
+            tight_loop_contents();
+        }
+        critical_section_enter_blocking(&pio_lock);
+        // may have been flushed since the peek
+        if(queue_try_remove(&command_queue, &command)) {
+            pio_sm_put(pio, sm, sid_pio_word(command, &behind));
+        }
+        critical_section_exit(&pio_lock);
     }
 #endif
 }
@@ -195,6 +212,26 @@ void sid_queue_flush(void) {
     // core 1 is also removing entries, so this must never block
     while (queue_try_remove(&command_queue, &command)) {
     }
+    // Drop what the PIO hasn't started on. It keeps running as it drives the SID clock.
+    critical_section_enter_blocking(&pio_lock);
+    pio_sm_clear_fifos(pio, sm);
+    critical_section_exit(&pio_lock);
+}
+
+// Two PIO instructions per SID clock
+static float sid_clkdiv(uint32_t sid_hz) {
+    return (float)clock_get_hz(clk_sys) / (2.0f * sid_hz);
+}
+
+void sid_set_clock(bool ntsc) {
+    pio_sm_set_clkdiv(pio, sm, sid_clkdiv(ntsc ? NTSC_CLOCK_HZ : PAL_CLOCK_HZ));
+}
+
+static void client_gone(void) {
+    // Don't leave notes hanging when the last client goes
+    if (--client_count == 0) {
+        sid_server_stop();
+    }
 }
 
 // Detach the client from its pcb and free it
@@ -203,6 +240,7 @@ static void tcp_client_free(sid_client_t *client) {
     tcp_recv(client->pcb, NULL);
     tcp_err(client->pcb, NULL);
     free(client);
+    client_gone();
 }
 
 // Returns ERR_ABRT if the pcb was aborted, which must be passed back to lwIP
@@ -257,6 +295,7 @@ static void tcp_server_err(void *arg, err_t err) {
     DEBUG_printf("Client connection lost %d\n", err);
     // lwIP has already freed the pcb
     free(arg);
+    client_gone();
 }
 
 static err_t tcp_server_accept(void *arg, struct tcp_pcb *client_pcb, err_t err) {
@@ -272,6 +311,7 @@ static err_t tcp_server_accept(void *arg, struct tcp_pcb *client_pcb, err_t err)
     }
     DEBUG_printf("Client connected\n");
 
+    client_count++;
     client->pcb = client_pcb;
     tcp_arg(client_pcb, client);
     tcp_recv(client_pcb, tcp_server_recv);
@@ -376,6 +416,7 @@ int main() {
 #endif
 
     queue_init(&command_queue, sizeof(uint32_t), QUEUE_SIZE);
+    critical_section_init(&pio_lock);
     multicore_launch_core1(sid_command);
 
     init_pins();
@@ -383,7 +424,7 @@ int main() {
     //sid_start_clock();
 
 #ifndef ORIG
-    sidpio_program_init(pio, sm, offset, BASE_PIN, CS, CLK);
+    sidpio_program_init(pio, sm, offset, BASE_PIN, CS, CLK, sid_clkdiv(PAL_CLOCK_HZ));
     write_sid = &write_sid_pio;
 #else 
     write_sid = &write_sid_orig;

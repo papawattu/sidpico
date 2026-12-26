@@ -24,9 +24,67 @@ static uint8_t queue_writes(const uint8_t *payload, size_t length) {
 		return BUSY;
 	}
 	for (size_t i = 0; i < length; i += SID_WRITE_SIZE) {
-		sid_queue_push(read_be32(payload + i));
+		uint32_t command = read_be32(payload + i);
+		if (((command >> 8) & 0xff) >= SID_ADDRESS_RANGE) {
+			// For a SID we don't have, but its delay still counts
+			command = (command & 0xffff0000u) | (SID_DUMMY_REG << 8);
+		}
+		sid_queue_push(command);
 	}
 	return OK;
+}
+
+static uint8_t queue_delay(const uint8_t *payload, size_t length) {
+	if (length != 2 || read_be16(payload) == 0) {
+		return ERR;
+	}
+	if (sid_queue_free() == 0) {
+		return BUSY;
+	}
+	sid_queue_push(((uint32_t)read_be16(payload) << 16) | (SID_DUMMY_REG << 8));
+	return OK;
+}
+
+static bool queue_idle(void) {
+	return sid_queue_free() == QUEUE_SIZE;
+}
+
+// Write without a delay
+static void queue_register(uint8_t reg, uint8_t data) {
+	sid_queue_push(((uint32_t)reg << 8) | data);
+}
+
+static void queue_reset(uint8_t volume) {
+	for (uint8_t reg = 0; reg < SID_REGISTERS; reg++) {
+		queue_register(reg, reg == SID_VOLUME_REG ? volume : 0);
+	}
+}
+
+// Drop everything queued and turn all voices off. The volume is left alone as
+// players may carry on after a flush without setting it again.
+static void flush(void) {
+	sid_queue_flush();
+	queue_register(0x04, 0);
+	queue_register(0x0b, 0);
+	queue_register(0x12, 0);
+}
+
+void sid_server_stop(void) {
+	sid_queue_flush();
+	queue_reset(0);
+}
+
+uint32_t sid_pio_word(uint32_t command, uint32_t *behind) {
+	uint32_t delay = command >> 16;
+	uint32_t overhead = SID_PIO_OVERHEAD + *behind;
+	if (delay >= overhead) {
+		delay -= overhead;
+		*behind = 0;
+	} else {
+		*behind = overhead - delay;
+		delay = 0;
+	}
+	return (command << 16) | delay;
 }
 
 // Handle one complete command
@@ -53,17 +111,37 @@ static bool process_command(sid_client_t *client, uint8_t command, const uint8_t
 		reply[reply_len++] = 1;
 		break;
 	case FLUSH:
-		sid_queue_flush();
+		flush();
 		reply[reply_len++] = OK;
 		break;
-	// Accepted but not implemented
 	case TRY_DELAY:
+		reply[reply_len++] = queue_delay(payload, length);
+		break;
+	case TRY_RESET:
+		if (length != 1) {
+			reply[reply_len++] = ERR;
+		} else if (!queue_idle()) {
+			reply[reply_len++] = BUSY;
+		} else {
+			queue_reset(payload[0]);
+			reply[reply_len++] = OK;
+		}
+		break;
+	case TRY_SET_CLOCKING:
+		if (length != 1 || payload[0] > 1) {
+			reply[reply_len++] = ERR;
+		} else if (!queue_idle()) {
+			reply[reply_len++] = BUSY;
+		} else {
+			sid_set_clock(payload[0] == 1);
+			reply[reply_len++] = OK;
+		}
+		break;
+	// Accepted but not implemented
 	case TRY_SET_SID_COUNT:
 	case MUTE:
-	case TRY_RESET:
 	case TRY_READ:
 	case TRY_SET_SAMPLING:
-	case TRY_SET_CLOCKING:
 	case SET_SID_POSITION:
 	case SET_SID_LEVEL:
 	case TRY_SET_SID_MODEL:
