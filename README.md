@@ -14,9 +14,31 @@ Play C64 music on a real SID chip over Wi-Fi. SidPico runs on a Raspberry Pi Pic
 
 [`hardware/`](hardware/) has a ready-made board design: KiCad files, plus the Gerbers, parts list and placement file for ordering it assembled. Read [its README](hardware/README.md) before fitting a SID.
 
+### What you're ordering
+
+The current board is **rev D**, made and assembled by PCBWay. Don't order rev B or C. The suggested order is 5 bare boards, 2 of them assembled.
+
+| Item | From |
+|---|---|
+| 5 circuit boards, 86 x 66 mm, 2 layers, green | PCBWay |
+| 32 small parts soldered to each assembled board: power supply, audio output, filter capacitors and protection resistors | PCBWay |
+| Sockets for the Pico and the SID, the audio jack, 4 jumper headers and 4 jumper caps on each assembled board | PCBWay |
+| Raspberry Pi Pico W or Pico 2 W, with header pins | You |
+| SID chip, 6581 or 8580 | You |
+| USB cable for the Pico, and a 3.5 mm audio cable to an amplifier or powered speakers | You |
+| Optional: 3-pin header and a 3.3 V USB serial adapter, for debugging | You |
+
+The Pico and the SID plug in, so there is nothing to solder on an assembled board. The other 3 boards come bare, without parts.
+
+To order, give [`sidpico-order-pack.zip`](hardware/sidpico-order-pack.zip) to whoever is placing the order and have them follow [ORDERING.md](hardware/ORDERING.md). The full parts list is [here](hardware/fab/sidpico-parts-list.csv). The design hasn't been built yet, so treat the first boards as prototypes.
+
+### Before you fit a SID
+
 > **12 V destroys an 8580.** The 6581 needs 12 V and the 8580 needs 9 V. Set the board's jumpers before fitting the chip.
 
-To wire your own, connect:
+### Wiring your own
+
+Instead of using the board, you can connect:
 
 | Pico | SID signal | SID pin |
 |---|---|---|
