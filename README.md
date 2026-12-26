@@ -16,7 +16,7 @@ Play C64 music on a real SID chip over Wi-Fi. SidPico runs on a Raspberry Pi Pic
 
 ### What you're ordering
 
-The current board is **rev D**, made and assembled by PCBWay. Don't order rev B or C. The suggested order is 5 bare boards, 2 of them assembled.
+The current board is **rev D**, made and assembled by PCBWay. Rev B and C are [deprecated](hardware/README.md#board-revisions), so don't order them. The suggested order is 5 bare boards, 2 of them assembled.
 
 | Item | From |
 |---|---|

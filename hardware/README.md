@@ -7,6 +7,18 @@ Carrier board for a Raspberry Pi Pico W or Pico 2 W and one SID chip: a 6581 (12
 
 **Not yet built or tested.** The design passes KiCad's electrical and layout checks, nothing more. Order a small batch first.
 
+## Board revisions
+
+**Only order rev D.** The revision is printed on the back of the board.
+
+| Revision | Status | Why |
+|---|---|---|
+| **D** | **Current** | Resistors protect the Pico, static protection on the audio jack, test points |
+| C | Deprecated, do not order | Nothing between the SID and the Pico, so a failed SID could damage it. No static protection |
+| B | Deprecated, do not order | Level shifters that aren't needed, and a 5 V track close to a mounting screw |
+
+The files for B and C are only in the git history. No revision has been built yet.
+
 ## Set the jumpers before fitting a SID
 
 | Jumper | 6581 | 8580 |
