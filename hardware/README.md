@@ -1,4 +1,4 @@
-# SidPico board (rev B)
+# SidPico board (rev C)
 
 Carrier board for a Raspberry Pi Pico W or Pico 2 W and one SID chip: a 6581 (12 V) or an 8580 (9 V).
 86 x 66 mm, 2 layers, powered from the Pico's USB socket.
@@ -29,6 +29,8 @@ Carrier board for a Raspberry Pi Pico W or Pico 2 W and one SID chip: a 6581 (12
 
 ## Ordering from PCBWay (turnkey assembly)
 
+[ORDERING.md](ORDERING.md) has full step-by-step instructions. In short:
+
 | Upload | File |
 |---|---|
 | Gerbers and drill files | `fab/sidpico-gerbers.zip` |
@@ -36,11 +38,27 @@ Carrier board for a Raspberry Pi Pico W or Pico 2 W and one SID chip: a 6581 (12
 | Placement (centroid) | `fab/sidpico-placement.csv` |
 
 - 2 layers, 1.6 mm FR4, 1 oz copper, lead-free finish (ENIG or lead-free HASL), assembly on the top side only.
-- 31 surface-mount parts, plus through-hole sockets and jumper pins. The through-hole parts are in the parts list but not in the placement file.
+- 27 surface-mount parts, plus through-hole sockets and jumper pins. The through-hole parts are in the parts list but not in the placement file.
 - The Pico and the SID are not supplied or fitted. The Pico needs header pins soldered on, pointing down.
 - U4 must not be washed, so ask for no-clean flux.
 - The barrel of J1 overhangs the top board edge by about 2 mm.
-- Check part rotations in PCBWay's preview, mainly U2, U3, U4, U5, Q1 and J1.
+- Check part rotations in PCBWay's preview, mainly U4, U5, Q1 and J1.
+
+## Serial debug header (J2)
+
+J2 is three empty holes for a 2.54 mm header, which you solder in if you want it. Connect a **3.3 V** USB serial adapter at 115200 baud:
+
+| J2 | Adapter |
+|---|---|
+| GND | GND |
+| TX (GP0, from the Pico) | RX |
+| RX (GP1, to the Pico) | TX |
+
+Never use a 5 V adapter, and leave its power pin unconnected.
+
+## No level shifters
+
+The Pico drives the SID directly. The SID accepts anything above 2.0 V as high, and its R/W pin is tied to ground, so it never drives 5 V back into the Pico. Don't connect R/W to anything else.
 
 ## Firmware for a Pico 2 W
 
