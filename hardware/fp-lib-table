@@ -1,0 +1,3 @@
+(fp_lib_table
+  (lib (name "sidpico")(type "KiCad")(uri "${KIPRJMOD}/sidpico.pretty")(options "")(descr ""))
+)
