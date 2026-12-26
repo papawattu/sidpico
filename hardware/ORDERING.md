@@ -1,4 +1,4 @@
-# Order the SidPico board (rev C) from PCBWay
+# Order the SidPico board (rev D) from PCBWay
 
 These are instructions for an agent with web access. They are complete: you need only this file, the three order files and the preview image listed below.
 
@@ -39,11 +39,11 @@ If any value is missing, ask the owner. Don't guess.
 
 Check the files before uploading (SHA-256):
 
-    c668c20eff0f0729c723274f129b0df81265dde7dced64137bab29527d5087cd  sidpico-gerbers.zip
-    5d2ae082a234eecb7faa7b804f27da4d86f23b53de48af333af8af66a7a22e8d  sidpico-parts-list.csv
-    c63ad608ebc638bac33d9ee0a2b8366d57c880635e8d5f5a231b994136f33d44  sidpico-placement.csv
+    053fd62624131441a6b13b6d31434aaafc42f607134d7f317dcb1b9d7cdbcb3e  sidpico-gerbers.zip
+    e5a551cb14435fa32a407763a994b64d10010b7ef8d0f4bc39dab72856f7034b  sidpico-parts-list.csv
+    3461b7d2a6ff42a65a7b24435739fda2fb564f43983262f99a63026b48a41c68  sidpico-placement.csv
 
-If a checksum differs, stop: you may have the older rev B, which has two extra chips (U2 and U3). The back of the correct board reads **REV C**.
+If a checksum differs, stop: you may have an older revision. Don't order rev B or rev C. The back of the correct board reads **REV D**.
 
 ## Step 1: bare board settings
 
@@ -76,8 +76,8 @@ Turn on the assembly service in the same order, or place an assembly order linke
 | Supply mode | Turnkey (PCBWay supplies the parts) |
 | Assembly side | Top only |
 | Quantity to assemble | 2. If the minimum is higher, ask the owner |
-| Unique parts | 21 |
-| SMT parts / pads per board | 27 parts / 67 pads |
+| Unique parts | 23 |
+| SMT parts / pads per board | 32 parts / 101 pads |
 | Through-hole parts / holes per board | 7 parts / 76 holes |
 | BGA or QFN | None |
 | Accept substitute parts | No. Ask first |
@@ -89,7 +89,7 @@ The part and pad counts are for the quote. If PCBWay counts slightly differently
 ## Step 3: notes to paste into the order
 
 > 1. DO NOT supply or fit the Raspberry Pi Pico (A1) or the SID chip (U1). Fit their SOCKETS only: two 1x20 female headers for A1 and one 28-pin DIP socket for U1.
-> 2. DO NOT fit J2. Leave its three holes empty.
+> 2. DO NOT fit J2 or R11. Leave the three J2 holes and the two R11 pads empty. TP1-TP5 are bare test pads, not parts.
 > 3. Through-hole parts (A1 sockets, U1 socket, JP1-JP4) are in the BOM but not in the centroid file, on purpose.
 > 4. Put each jumper shunt on ONE pin only of JP1-JP4. Do not bridge any jumper.
 > 5. Use no-clean flux. Do not wash U4 (Traco TMR 1-0513SM).
@@ -111,6 +111,7 @@ Upload the three files, submit the order for review, and wait. The first price i
 | Is there a pin 1 mark? | Yes, on the silkscreen. See the table below |
 | Add breakaway rails or tooling holes | Allowed, if they come off cleanly |
 | Fiducials | Three on the top side: FID1, FID2, FID3 |
+| Round bare pads marked 5V, VDD, GND, AUD and CLK | Test points. No parts go there |
 | Add tear-drops or a small mask adjustment | Allowed |
 | Move, widen or delete tracks, or change hole sizes | Not allowed. Ask the owner |
 | Anything else technical | Send the exact question to the owner |
@@ -126,7 +127,7 @@ View the board from the top, with the audio jack (J1) and the USB marking along 
 | Q1 (3-pin transistor) | Two pins on the left, one on the right |
 | J1 (audio jack) | Plug opening facing out over the top edge |
 | U1 socket | Notch towards the top edge |
-| Resistors and capacitors | Either way round is fine |
+| Resistors, capacitors, RN1 to RN4 and D1 | Either way round is fine |
 
 If the preview or a photo disagrees, report it and don't approve.
 
@@ -137,6 +138,8 @@ PCBWay must ask before changing anything. You may approve these without asking t
 | Parts | Acceptable substitute |
 |---|---|
 | R1 to R10 | Same value, 1 %, 0805 |
+| RN1 to RN4 | Four **isolated** 330 ohm resistors, 5 % or better, 0603 x 4 convex (0.8 mm pitch). Bussed types are not acceptable |
+| D1 | 5 V **bidirectional** ESD diode, SOD-323 |
 | C1, C2 | 470 pF, 50 V or more, 5 % or better, **C0G/NP0 only**, 0805 |
 | C6, C10, C13 | 100 nF, 50 V or more, X7R, 0805 |
 | C5, C9, C11, C12, C14, C15 | 10 uF, 25 V or more, X7R or X5R, 1206 |
@@ -177,7 +180,7 @@ After a yes, ask the owner to complete the payment.
 
 1. Save the order confirmation, invoice and order numbers for the owner.
 2. Watch for PCBWay messages. Production can pause until they are answered.
-3. When the photos arrive, check them against "Checking part direction". Also check that J2 is empty, no Pico or SID is fitted, and no shunt bridges two pins. Send the photos and your findings to the owner, who gives the approval to ship.
+3. When the photos arrive, check them against "Checking part direction". Also check that J2 and R11 are empty, no Pico or SID is fitted, and no shunt bridges two pins. Send the photos and your findings to the owner, who gives the approval to ship.
 4. Send the owner the tracking number.
 
 ## Tell the owner

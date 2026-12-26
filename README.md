@@ -6,7 +6,7 @@ Play C64 music on a real SID chip over Wi-Fi. SidPico runs on a Raspberry Pi Pic
 
 - Works with a 6581 or 8580 SID
 - Generates the SID clock, PAL or NTSC, as chosen by the player
-- Supports one SID chip; writes only, registers can't be read back
+- Supports one SID chip; writes only. Players that read registers always get 0
 
 **Status:** the firmware builds for both Picos and its protocol tests pass. The latest firmware and the circuit board have not been tested on real hardware yet.
 
@@ -27,7 +27,7 @@ To wire your own, connect:
 | GP17 | /RES | 5 |
 | GND | R/W and GND | 7 and 14 |
 
-This is the wiring the current firmware uses. `pins.txt` and the `A0` to `D7` names in `src/sid.h` describe an older layout with address and data swapped.
+Put a 330 ohm resistor in each of the 16 signal lines (D0 to D7, A0 to A4, /CS, clock and /RES). It limits the current into the Pico if the SID fails.
 
 No level shifters are needed: the SID accepts the Pico's 3.3 V signals. Always tie R/W to ground, because otherwise the SID could put 5 V on the Pico's pins. The SID also needs 5 V on pin 25, its 9 V or 12 V supply on pin 28, filter capacitors and an audio output stage; see the [schematic](hardware/sidpico-schematic.pdf).
 
@@ -44,6 +44,8 @@ mkdir build && cd build
 cmake -DPICO_BOARD=pico_w ..     # or pico2_w
 make -j4
 ```
+
+To check a new board without Wi-Fi or a player, add `-DSID_TEST_TONE=ON`. That build ignores the network and beeps once a second.
 
 Use a separate build directory for each board type. Your Wi-Fi password is stored in the built files, so don't share them.
 
@@ -73,7 +75,7 @@ Status messages are on the serial port, not USB: GP0 is TX, 115200 baud, 3.3 V. 
 
 ## Tests
 
-The protocol tests run on a PC without the Pico SDK:
+GitHub runs the tests and builds the firmware for both Picos on every push. The protocol tests also run on a PC without the Pico SDK:
 
 ```sh
 gcc -Wall -Wextra -fsanitize=address,undefined -Isrc tests/test_sid_server.c src/sid_server.c -o /tmp/test_sid_server && /tmp/test_sid_server
