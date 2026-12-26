@@ -1,0 +1,25 @@
+Item#,Designator,Qty,Comment,Footprint,Manufacturer Part Number,Manufacturer,Type,Notes
+1,"C1, C2",2,470pF C0G,C_0805_2012Metric,CC0805JRNPO9BN471,Yageo,SMD,
+2,"C3, C4",2,22nF C0G,C_0805_2012Metric,C2012C0G1H223J125AA,TDK,SMD,
+3,"C5, C9, C11, C12, C14, C15",6,10uF 25V,C_1206_3216Metric,GRM31CR71E106KA12L,Murata,SMD,
+4,"C6, C7, C8, C10, C13",5,100nF,C_0805_2012Metric,CC0805KRX7R9BB104,Yageo,SMD,
+5,J1,1,SJ-3523-SMT,Jack_3.5mm_SJ-3523-SMT,SJ-3523-SMT-TR,Same Sky (CUI Devices),SMD,
+6,Q1,1,MMBT3904,SOT-23,MMBT3904LT1G,onsemi,SMD,
+7,R1,1,240R 1%,R_0805_2012Metric,RC0805FR-07240RL,Yageo,SMD,
+8,R2,1,1k47 1%,R_0805_2012Metric,RC0805FR-071K47L,Yageo,SMD,
+9,R3,1,620R 1%,R_0805_2012Metric,RC0805FR-07620RL,Yageo,SMD,
+10,"R4, R5",2,1k,R_0805_2012Metric,RC0805FR-071KL,Yageo,SMD,
+11,R6,1,100R,R_0805_2012Metric,RC0805FR-07100RL,Yageo,SMD,
+12,R7,1,47k,R_0805_2012Metric,RC0805FR-0747KL,Yageo,SMD,
+13,R8,1,4k7,R_0805_2012Metric,RC0805FR-074K7L,Yageo,SMD,
+14,R9,1,10k,R_0805_2012Metric,RC0805FR-0710KL,Yageo,SMD,
+15,R10,1,10R,R_0805_2012Metric,RC0805FR-0710RL,Yageo,SMD,
+16,"U2, U3",2,SN74HCT245DW,SOIC-20W_7.5x12.8mm_P1.27mm,SN74HCT245DWR,Texas Instruments,SMD,
+17,U4,1,TMR 1-0513SM,Converter_DCDC_TRACO_TMR-1SM_SMD,TMR 1-0513SM,Traco Power,SMD,Do not wash (no-clean flux). MSL 2
+18,U5,1,LM317L,SOIC-8_3.9x4.9mm_P1.27mm,LM317LDR2G,onsemi,SMD,
+19,A1,2,Socket strip 1x20 for Raspberry Pi Pico,2 x 1x20 2.54mm female header,PPTC201LFBN-RC,Sullins,THT,Fit sockets only. Pico is supplied by customer
+20,U1,1,28 pin DIP socket for SID,DIP-28 15.24mm,110-43-628-41-001000,Mill-Max,THT,Fit socket only. SID chip is supplied by customer
+21,"JP1, JP2, JP3, JP4",4,Pin header 1x2,1x02 2.54mm vertical,61300211121,Wurth Elektronik,THT,
+22,Shunts for JP1 to JP4,4,Jumper shunt 2.54mm,-,QPC02SXGN-RC,Sullins,Loose,Park each shunt on ONE pin only. Do not bridge any jumper
+23,A1 (module),0,Raspberry Pi Pico W or Pico 2 W,-,-,Raspberry Pi,DO NOT FIT,Customer supplied
+24,U1 (chip),0,SID 6581 or 8580,-,-,-,DO NOT FIT,Customer supplied
