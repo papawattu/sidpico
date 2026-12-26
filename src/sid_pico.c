@@ -4,6 +4,7 @@
 #include "hardware/gpio.h"
 #include "hardware/uart.h"
 #include "pico/multicore.h"
+#include "pico/util/queue.h"
 #include "sid.h"
 #include <time.h>
 #include "sid_pico.h"
@@ -26,7 +27,10 @@
 #define DEBUG_printf printf
 //#define BUF_SIZE 16384
 #define TEST_ITERATIONS 10
-#define POLL_TIME_S 5
+// Drop clients that vanish without closing the connection
+#define KEEPALIVE_IDLE_MS 10000
+#define KEEPALIVE_INTERVAL_MS 5000
+#define KEEPALIVE_COUNT 3
 
 #define CS_DELAY 1
 //#define ORIG
@@ -35,6 +39,8 @@
 PIO pio;
 uint sm; 
 uint offset;
+
+static queue_t command_queue;
 
 void (*write_sid)(uint8_t,uint8_t,uint16_t);
 
@@ -168,142 +174,121 @@ void sid_command() {
     }
 #else 
     while(true) {
-        if(!queue_is_empty(&command_queue)) {
-            uint32_t command;
-            queue_remove_blocking(&command_queue,&command); 
-            pio_sm_put_blocking(pio, sm, command);
-        }
-        
+        uint32_t command;
+        // sleeps until core 0 queues something
+        queue_remove_blocking(&command_queue,&command); 
+        pio_sm_put_blocking(pio, sm, command);
     }
 #endif
 }
 
-#define BUFFER_LENGTH 100
-static sid_server_t* tcp_server_init(void) {
-    sid_server_t *state = calloc(1, sizeof(sid_server_t));
-    if (!state) {
-        DEBUG_printf("failed to allocate state\n");
-        return NULL;
-    }
-    return state;
+size_t sid_queue_free(void) {
+    return QUEUE_SIZE - queue_get_level(&command_queue);
 }
 
-static err_t tcp_server_close(void *arg) {
-    sid_server_t *state = (sid_server_t*)arg;
-    err_t err = ERR_OK;
-    if (state->client_pcb != NULL) {
-        tcp_arg(state->client_pcb, NULL);
-        tcp_poll(state->client_pcb, NULL, 0);
-        tcp_sent(state->client_pcb, NULL);
-        tcp_recv(state->client_pcb, NULL);
-        tcp_err(state->client_pcb, NULL);
-        err = tcp_close(state->client_pcb);
-        if (err != ERR_OK) {
-            DEBUG_printf("close failed %d, calling abort\n", err);
-            tcp_abort(state->client_pcb);
-            err = ERR_ABRT;
-        }
-        state->client_pcb = NULL;
-    }
-    if (state->server_pcb) {
-        tcp_arg(state->server_pcb, NULL);
-        tcp_close(state->server_pcb);
-        state->server_pcb = NULL;
-    }
-    return err;
+void sid_queue_push(uint32_t command) {
+    queue_add_blocking(&command_queue, &command);
 }
 
-static err_t tcp_server_sent(void *arg, struct tcp_pcb *tpcb, u16_t len) {
-    sid_server_t *state = (sid_server_t*)arg;
-
-    if (state->sent_len >= BUF_SIZE) {
-
-        // We should get the data back from the client
-        state->recv_len = 0;
-        DEBUG_printf("Waiting for buffer from client\n");
+void sid_queue_flush(void) {
+    uint32_t command;
+    // core 1 is also removing entries, so this must never block
+    while (queue_try_remove(&command_queue, &command)) {
     }
+}
 
+// Detach the client from its pcb and free it
+static void tcp_client_free(sid_client_t *client) {
+    tcp_arg(client->pcb, NULL);
+    tcp_recv(client->pcb, NULL);
+    tcp_err(client->pcb, NULL);
+    free(client);
+}
+
+// Returns ERR_ABRT if the pcb was aborted, which must be passed back to lwIP
+static err_t tcp_client_close(sid_client_t *client) {
+    struct tcp_pcb *pcb = client->pcb;
+    tcp_client_free(client);
+    err_t err = tcp_close(pcb);
+    if (err != ERR_OK) {
+        DEBUG_printf("close failed %d, calling abort\n", err);
+        tcp_abort(pcb);
+        return ERR_ABRT;
+    }
     return ERR_OK;
 }
 
-err_t tcp_server_send_data(void *arg, struct tcp_pcb *tpcb, int length)
-{
-    sid_server_t *state = (sid_server_t*)arg;
-    
-    state->sent_len = 0;
-    //DEBUG_printf("Writing %ld bytes to client\n", length);
-    // this method is callback from lwIP, so cyw43_arch_lwip_begin is not required, however you
-    // can use this method to cause an assertion in debug mode, if this method is called when
-    // cyw43_arch_lwip_begin IS needed
+bool sid_server_reply(sid_client_t *client, const uint8_t *data, size_t len) {
+    // Only called from the lwIP receive callback, so cyw43_arch_lwip_begin is not
+    // required. This asserts in debug mode if that stops being true.
     cyw43_arch_lwip_check();
-    err_t err = tcp_write(tpcb, state->buffer_sent, length, TCP_WRITE_FLAG_COPY);
+    err_t err = tcp_write(client->pcb, data, len, TCP_WRITE_FLAG_COPY);
     if (err != ERR_OK) {
         DEBUG_printf("Failed to write data %d\n", err);
-        return err; //tcp_server_result(arg, -1);
+        return false;
     }
-    return ERR_OK;
+    return true;
 }
 
-err_t tcp_server_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err) {
-    sid_server_t *state = (sid_server_t*)arg;
+static err_t tcp_server_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err) {
+    sid_client_t *client = (sid_client_t*)arg;
     if (!p) {
-        return ERR_CLSD; //(arg, -1);
+        DEBUG_printf("Client disconnected\n");
+        return tcp_client_close(client);
     }
-    state->recv_len = 0;
-    // this method is callback from lwIP, so cyw43_arch_lwip_begin is not required, however you
-    // can use this method to cause an assertion in debug mode, if this method is called when
-    // cyw43_arch_lwip_begin IS needed
-    cyw43_arch_lwip_check();
-    if (p->tot_len > 0) {
-        //DEBUG_printf("tcp_server_recv %d/%d err %d\n", p->tot_len, state->recv_len, err);
 
-        pbuf_copy_partial(p, state->buffer_recv, p->tot_len, 0);
-        tcp_recved(tpcb, p->tot_len);
-        processReadBuffer(state);
-
-        tcp_server_send_data(arg, tpcb, state->sent_len);
-        
-        state->sent_len = 0;
-        
+    bool ok = true;
+    for (struct pbuf *q = p; q != NULL && ok; q = q->next) {
+        ok = sid_server_receive(client, q->payload, q->len);
     }
+    tcp_recved(tpcb, p->tot_len);
     pbuf_free(p);
 
-    // Have we have received the whole buffer
+    if (!ok) {
+        // The client would wait forever for the lost reply, so drop the connection
+        tcp_client_free(client);
+        tcp_abort(tpcb);
+        return ERR_ABRT;
+    }
     return ERR_OK;
-}
-
-static err_t tcp_server_poll(void *arg, struct tcp_pcb *tpcb) {
- 
-    return ERR_TIMEOUT; //(arg, -1); // no response is an error?
 }
 
 static void tcp_server_err(void *arg, err_t err) {
-    if (err != ERR_ABRT) {
-        DEBUG_printf("tcp_client_err_fn %d\n", err);
-        //tcp_server_result(arg, err);
-    }
+    DEBUG_printf("Client connection lost %d\n", err);
+    // lwIP has already freed the pcb
+    free(arg);
 }
 
 static err_t tcp_server_accept(void *arg, struct tcp_pcb *client_pcb, err_t err) {
-    sid_server_t *state = (sid_server_t*)arg;
     if (err != ERR_OK || client_pcb == NULL) {
         DEBUG_printf("Failure in accept\n");
         return ERR_VAL;
     }
+
+    sid_client_t *client = calloc(1, sizeof(sid_client_t));
+    if (!client) {
+        DEBUG_printf("failed to allocate client\n");
+        return ERR_MEM;
+    }
     DEBUG_printf("Client connected\n");
 
-    state->client_pcb = client_pcb;
-    tcp_arg(client_pcb, state);
-    tcp_sent(client_pcb, tcp_server_sent);
+    client->pcb = client_pcb;
+    tcp_arg(client_pcb, client);
     tcp_recv(client_pcb, tcp_server_recv);
-    tcp_poll(client_pcb, tcp_server_poll, POLL_TIME_S * 2);
     tcp_err(client_pcb, tcp_server_err);
 
-    return ERR_OK; // tcp_server_send_data(arg, state->client_pcb);
+    // Replies are tiny, send them without waiting for earlier ones to be acknowledged
+    tcp_nagle_disable(client_pcb);
+
+    ip_set_option(client_pcb, SOF_KEEPALIVE);
+    client_pcb->keep_idle = KEEPALIVE_IDLE_MS;
+    client_pcb->keep_intvl = KEEPALIVE_INTERVAL_MS;
+    client_pcb->keep_cnt = KEEPALIVE_COUNT;
+
+    return ERR_OK;
 }
 
-static bool tcp_server_open(void *arg) {
-    sid_server_t *state = (sid_server_t*)arg;
+static bool tcp_server_open(void) {
     DEBUG_printf("Starting Sid Pico server at %s on port %u\n", ip4addr_ntoa(netif_ip4_addr(netif_list)), TCP_PORT);
 
     struct tcp_pcb *pcb = tcp_new_ip_type(IPADDR_TYPE_ANY);
@@ -318,34 +303,26 @@ static bool tcp_server_open(void *arg) {
         return false;
     }
 
-    state->server_pcb = tcp_listen_with_backlog(pcb, 1);
-    if (!state->server_pcb) {
+    struct tcp_pcb *server_pcb = tcp_listen_with_backlog(pcb, 1);
+    if (!server_pcb) {
         DEBUG_printf("failed to listen\n");
-        if (pcb) {
-            tcp_close(pcb);
-        }
+        tcp_close(pcb);
         return false;
     }
 
-    tcp_arg(state->server_pcb, state);
-    tcp_accept(state->server_pcb, tcp_server_accept);
+    tcp_accept(server_pcb, tcp_server_accept);
 
     return true;
 }
 
 void run_sid_server_test(void) {
-    sid_server_t *state = tcp_server_init();
-    if (!state) {
-        return;
-    }
-    if (!tcp_server_open(state)) {
+    if (!tcp_server_open()) {
         return;
     }
     while(true) {
         cyw43_arch_poll();
-       // cyw43_arch_wait_for_work_until(make_timeout_time_ms(100));
+        cyw43_arch_wait_for_work_until(make_timeout_time_ms(100));
     }
-    free(state);
 }
 
 void test_addr() {
@@ -388,6 +365,12 @@ int main() {
         return 1;
     } else {
         printf("Connected.\n");
+    }
+
+    // Power saving delays incoming packets, so turn it off completely.
+    // CYW43_PERFORMANCE_PM is not enough, it still sleeps after 20ms idle.
+    if (cyw43_wifi_pm(&cyw43_state, cyw43_pm_value(CYW43_NO_POWERSAVE_MODE, 20, 1, 1, 1))) {
+        printf("failed to set Wi-Fi power mode\n");
     }
 
 #endif
